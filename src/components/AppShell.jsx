@@ -1,0 +1,66 @@
+import { ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react'
+import { dayCaption, formatDay, formatMonth } from '../ledger.js'
+
+const periods = ['Home', 'Daily', 'Monthly', 'Yearly']
+const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
+
+export function AppHeader({ view, onNavigate, onAdd }) {
+  return (
+    <>
+      <header className="app-header">
+        <div className="brand">
+          <span className="brand-icon"><Wallet size={18} aria-hidden="true" /></span>
+          <div>
+            <div className="brand-name">TallyLedger</div>
+            <div className="brand-workspace">Northwood Studio</div>
+          </div>
+        </div>
+        <button className="icon-button quick-add" type="button" aria-label="Quick add expense" onClick={onAdd}>
+          <Plus size={21} aria-hidden="true" />
+        </button>
+      </header>
+      <nav className="period-nav" aria-label="Expense views">
+        {periods.map((period) => (
+          <button key={period} type="button" aria-current={period === view ? 'page' : undefined}
+            onClick={() => onNavigate(period)}>
+            {period}
+          </button>
+        ))}
+      </nav>
+    </>
+  )
+}
+
+export function DateStepper({ view, date, today, onStep }) {
+  const label = { Daily: () => formatDay(date), Monthly: () => formatMonth(date), Yearly: () => date.slice(0, 4) }
+  const caption = {
+    Daily: dayCaption(date, today),
+    Monthly: date.slice(0, 7) === today.slice(0, 7) ? 'This month' : '',
+    Yearly: date.slice(0, 4) === today.slice(0, 4) ? 'This year' : '',
+  }
+
+  return (
+    <div className="date-stepper">
+      <button className="icon-button" type="button" aria-label={'Previous ' + units[view]} onClick={() => onStep(-1)}>
+        <ChevronLeft size={20} aria-hidden="true" />
+      </button>
+      <div className="date-label" aria-live="polite">
+        <h1>{label[view]()}</h1>
+        {caption[view] && <span>{caption[view]}</span>}
+      </div>
+      <button className="icon-button" type="button" aria-label={'Next ' + units[view]} onClick={() => onStep(1)}>
+        <ChevronRight size={20} aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
+
+export function AddButton({ onClick }) {
+  return (
+    <div className="floating-actions">
+      <button className="primary-button floating-add" type="button" onClick={onClick}>
+        <Plus size={20} aria-hidden="true" /> Add expense
+      </button>
+    </div>
+  )
+}
