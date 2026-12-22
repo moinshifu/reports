@@ -1,16 +1,22 @@
-import { CalendarDays, CalendarRange, ChartNoAxesColumn, ChevronRight, CirclePlus, Download, Coffee, Package, Plane, Receipt, SlidersHorizontal, Truck, Wrench, Zap } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import {
+  CalendarDays, CalendarRange, ChartNoAxesColumn, ChevronRight, CirclePlus, Coffee, Download,
+  Fuel, GraduationCap, House, Package, Plane, Plug, Receipt, ShoppingBasket, SlidersHorizontal,
+  Truck, Wrench, Zap,
+} from 'lucide-react'
 import { categories, expenseCount, formatDay, formatMoney, formatMonth, formatTime, groupByPeriod, inPeriod, stepDate, summarize } from '../ledger.js'
 
 const categoryIcons = {
+  'Petrol/CNG': Fuel, Grocery: ShoppingBasket, Electricity: Plug, 'School/Tuition Fee': GraduationCap, Family: House,
   Supplies: Package, Tools: Wrench, Meals: Coffee, Shipping: Truck, Utilities: Zap, Travel: Plane,
 }
 
-export function CategoryIcon({ category, bare = false }) {
+export function CategoryIcon({ category }) {
   const Icon = Object.hasOwn(categoryIcons, category) ? categoryIcons[category] : Receipt
-  if (bare) return <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+  const color = Object.hasOwn(categories, category) ? categories[category] : categories.Other
   return (
-    <span className={'category-icon' + (category === 'Meals' ? ' category-icon-meals' : '')}>
-      <Icon size={17} strokeWidth={1.75} aria-hidden="true" />
+    <span className="category-icon" style={{ '--category-color': color }}>
+      <Icon size={18} strokeWidth={2} aria-hidden="true" />
     </span>
   )
 }
@@ -44,12 +50,23 @@ export function SummaryCard({ title, expenses, unit }) {
   )
 }
 
-export function ExpenseList({ expenses, onSelect, compact = false }) {
+export function ExpenseList({ expenses, onSelect, compact = false, highlightedId }) {
+  const highlightedRow = useRef(null)
+
+  useEffect(() => {
+    const row = highlightedRow.current
+    if (!row) return
+    row.scrollIntoView({ block: 'nearest' })
+    row.focus({ preventScroll: true })
+  }, [highlightedId])
+
   return (
     <ul className={compact ? "expense-list compact-list" : "expense-list card"}>
       {expenses.map((expense) => (
         <li key={expense.id}>
-          <button className="expense-row" type="button" onClick={() => onSelect(expense)}>
+          <button className={expense.id === highlightedId ? 'expense-row expense-row-saved' : 'expense-row'}
+            ref={expense.id === highlightedId ? highlightedRow : null}
+            type="button" onClick={() => onSelect(expense)}>
             <CategoryIcon category={expense.category} />
             <span className="expense-description">
               <span className="merchant">{expense.merchant}</span>
@@ -76,14 +93,14 @@ function EmptyState({ onAdd }) {
   )
 }
 
-export function DailyLedger({ expenses, onSelect, onAdd, onMonth }) {
+export function DailyLedger({ expenses, onSelect, onAdd, onMonth, highlightedId }) {
   return (
     <section className="ledger-section" aria-labelledby="recorded-expenses">
       <div className="section-heading">
         <h2 id="recorded-expenses">Recorded expenses</h2>
         <button className="text-button" type="button" onClick={onMonth}>View month</button>
       </div>
-      {expenses.length ? <ExpenseList expenses={expenses} onSelect={onSelect} /> : <EmptyState onAdd={onAdd} />}
+      {expenses.length ? <ExpenseList expenses={expenses} onSelect={onSelect} highlightedId={highlightedId} /> : <EmptyState onAdd={onAdd} />}
     </section>
   )
 }

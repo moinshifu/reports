@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react'
+import { CalendarCheck, ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react'
 import { dayCaption, formatDay, formatMonth } from '../ledger.js'
 
 const periods = ['Home', 'Daily', 'Monthly', 'Yearly']
 const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
+const currentLabels = { Daily: 'Today', Monthly: 'This month', Yearly: 'This year' }
 
 export function AppHeader({ view, onNavigate, onAdd }) {
   return (
@@ -31,22 +32,23 @@ export function AppHeader({ view, onNavigate, onAdd }) {
   )
 }
 
-export function DateStepper({ view, date, today, onStep }) {
+export function DateStepper({ view, date, today, onStep, onCurrent }) {
   const label = { Daily: () => formatDay(date), Monthly: () => formatMonth(date), Yearly: () => date.slice(0, 4) }
-  const caption = {
-    Daily: dayCaption(date, today),
-    Monthly: date.slice(0, 7) === today.slice(0, 7) ? 'This month' : '',
-    Yearly: date.slice(0, 4) === today.slice(0, 4) ? 'This year' : '',
-  }
+  const relativeDay = view === 'Daily' && date !== today && dayCaption(date, today)
 
   return (
     <div className="date-stepper">
       <button className="icon-button" type="button" aria-label={'Previous ' + units[view]} onClick={() => onStep(-1)}>
         <ChevronLeft size={20} aria-hidden="true" />
       </button>
-      <div className="date-label" aria-live="polite">
-        <h1>{label[view]()}</h1>
-        {caption[view] && <span>{caption[view]}</span>}
+      <div className="date-label">
+        <div aria-live="polite">
+          <h1>{label[view]()}</h1>
+          {relativeDay && <span className="relative-day">{relativeDay}</span>}
+        </div>
+        <button className="current-period" type="button" onClick={onCurrent}>
+          <CalendarCheck size={15} aria-hidden="true" /> {currentLabels[view]}
+        </button>
       </div>
       <button className="icon-button" type="button" aria-label={'Next ' + units[view]} onClick={() => onStep(1)}>
         <ChevronRight size={20} aria-hidden="true" />

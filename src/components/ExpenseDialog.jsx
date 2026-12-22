@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CalendarDays, Download, Mic, Trash2, X } from 'lucide-react'
-import { categories, currentTime, dayCaption, formatDay, formatMoney, formatShortDay, formatTime, methods, parseAmount } from '../ledger.js'
+import { categories, currentTime, dayCaption, formatDay, formatShortDay, formatTime, methods, parseAmount } from '../ledger.js'
 import { CategoryIcon } from './ExpenseViews.jsx'
 
 const amountPresets = [15, 25, 50, 100]
-const quickCategories = ['Supplies', 'Shipping', 'Meals', 'Utilities', 'Tools', 'Other', 'Travel']
+const categoryNames = Object.keys(categories)
 
 function ChoiceGroup({ name, label, options, selected, segmented, icons }) {
   const style = segmented ? ' choices-segmented' : icons ? ' choices-tiles' : ''
@@ -15,7 +15,7 @@ function ChoiceGroup({ name, label, options, selected, segmented, icons }) {
         {options.map((option) => (
           <label key={option}>
             <input type="radio" name={name} value={option} defaultChecked={option === selected} />
-            <span>{icons && <CategoryIcon category={option} bare />}{option}</span>
+            <span>{icons && <CategoryIcon category={option} />}{option}</span>
           </label>
         ))}
       </div>
@@ -23,7 +23,7 @@ function ChoiceGroup({ name, label, options, selected, segmented, icons }) {
   )
 }
 
-function DescriptionField({ onChange }) {
+function DescriptionField() {
   const input = useRef(null)
   const session = useRef(null)
   const [listening, setListening] = useState(false)
@@ -49,7 +49,6 @@ function DescriptionField({ onChange }) {
       const transcript = event.results[event.resultIndex][0].transcript.trim()
       if (!transcript) return
       input.current.value = [input.current.value.trim(), transcript].filter(Boolean).join(' ').slice(0, input.current.maxLength)
-      onChange()
     }
     recognition.onerror = () => {
       if (session.current === recognition) setFeedback('Dictation unavailable. Type your description.')
@@ -84,29 +83,25 @@ function DescriptionField({ onChange }) {
   )
 }
 
-function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewLog }) {
+function ExpenseForm({ expense, date, today, onSave, onDelete }) {
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [saved, setSaved] = useState(null)
   const [selectedDate, setSelectedDate] = useState(expense?.date ?? date)
   const amountField = useRef(null)
   const dateCaption = !expense && dayCaption(selectedDate, today)
-  const categoryOptions = expense ? [...new Set([...Object.keys(categories), expense.category])] : quickCategories
+  const categoryOptions = expense ? [...new Set([...categoryNames, expense.category])] : categoryNames
   const methodOptions = [...new Set([...methods, expense?.method].filter(Boolean))]
 
-  function addPreset(dollars) {
-    const value = ((parseAmount(amountField.current.value) + dollars * 100) / 100).toFixed(2)
+  function addPreset(rupees) {
+    const value = ((parseAmount(amountField.current.value) + rupees * 100) / 100).toFixed(2)
     if (!parseAmount(value)) return
     amountField.current.value = value
-    setSaved(null)
     setError('')
   }
 
   function submit(event) {
     event.preventDefault()
-    if (!expense && saved) return
     setError('')
-    setSaved(null)
     const data = Object.fromEntries(new FormData(event.currentTarget))
     const merchant = data.merchant.trim() || (!expense ? data.category + ' Expense' : '')
     const amount = parseAmount(data.amount)
@@ -115,9 +110,7 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
         : 'Enter an amount greater than zero, with up to two decimal places.')
       return
     }
-    if (onSave({ ...data, id: expense?.id, merchant, amount, note: data.note.trim() })) {
-      setSaved({ amount, category: data.category, date: data.date })
-    } else {
+    if (!onSave({ ...data, id: expense?.id, merchant, amount, note: data.note.trim() })) {
       setError('The expense could not be saved. Your entry is still here.')
     }
   }
@@ -132,21 +125,21 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
   </>
 
   return (
-    <form className="expense-form detail-form" onSubmit={submit} onChange={() => { if (saved) setSaved(null) }}
+    <form className="expense-form detail-form" onSubmit={submit}
       onInvalid={(event) => {
         const dateOptions = event.target.closest('details')
         if (dateOptions) dateOptions.open = true
       }}>
       <div className="form-card card amount-card">
-        <label>Amount <span className="optional">(USD)</span>
-          <span className="amount-field"><span aria-hidden="true">$</span>
+        <label>Amount <span className="optional">(INR)</span>
+          <span className="amount-field"><span aria-hidden="true">₹</span>
             <input ref={amountField} name="amount" inputMode="decimal" placeholder="0.00" maxLength={10} required
               defaultValue={expense ? (expense.amount / 100).toFixed(2) : ''} />
           </span>
         </label>
         {!expense && <div className="amount-presets" role="group" aria-label="Quick amount presets">
           {amountPresets.map((amount) => (
-            <button key={amount} type="button" onClick={() => addPreset(amount)}>+${amount}</button>
+            <button key={amount} type="button" onClick={() => addPreset(amount)}>+₹{amount}</button>
           ))}
         </div>}
       </div>
@@ -157,7 +150,7 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
             {noteField}
           </div>
           <div className="form-card card">
-            <ChoiceGroup name="category" label="Category" options={categoryOptions} selected={expense.category} />
+            <ChoiceGroup name="category" label="Category" options={categoryOptions} selected={expense.category} icons />
             <ChoiceGroup name="method" label="Paid with" options={methodOptions} selected={expense.method} segmented />
             <details className="entry-date">
               <summary>Date and time</summary>
@@ -168,7 +161,7 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
       ) : (
         <>
           <ChoiceGroup name="category" label="Category" options={categoryOptions} selected="Supplies" icons />
-          <DescriptionField onChange={() => setSaved(null)} />
+          <DescriptionField />
           <div className="form-card card">
             <details className="quick-entry-date">
               <summary>
@@ -184,10 +177,6 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
         </>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {expense && saved && <div className="save-banner">
-        <span role="status">Changes saved.</span>
-        <button className="text-button" type="button" onClick={onCancel}>Back to expenses</button>
-      </div>}
       {expense ? (
         <div className="detail-actions">
           <button className="primary-button" type="submit">Save changes</button>
@@ -209,11 +198,7 @@ function ExpenseForm({ expense, date, today, onSave, onCancel, onDelete, onViewL
         </div>
       ) : (
         <div className="detail-actions">
-          <button className="primary-button" type="submit" disabled={Boolean(saved)}>Record expense</button>
-          {saved && <div className="save-banner">
-            <span role="status">Recorded {formatMoney(saved.amount)} to {saved.category}.</span>
-            <button className="text-button" type="button" onClick={() => onViewLog(saved.date)}>View daily log</button>
-          </div>}
+          <button className="primary-button" type="submit">Record expense</button>
         </div>
       )}
     </form>
@@ -242,15 +227,15 @@ export function ExpenseDetail({ expense, onBack, onSave, onDelete }) {
   return (
     <ExpensePage title="Expense detail" caption={formatShortDay(expense.date) + ' · ' + formatTime(expense.time)}
       ExitIcon={ArrowLeft} exitLabel="Back to expenses" onExit={onBack}>
-      <ExpenseForm expense={expense} onSave={onSave} onCancel={onBack} onDelete={onDelete} />
+      <ExpenseForm expense={expense} onSave={onSave} onDelete={onDelete} />
     </ExpensePage>
   )
 }
 
-export function QuickAddExpense({ date, today, onClose, onSave, onViewLog }) {
+export function QuickAddExpense({ date, today, onClose, onSave }) {
   return (
     <ExpensePage title="Record expense" ExitIcon={X} exitLabel="Close record expense" onExit={onClose}>
-      <ExpenseForm date={date} today={today} onSave={onSave} onViewLog={onViewLog} />
+      <ExpenseForm date={date} today={today} onSave={onSave} />
     </ExpensePage>
   )
 }
@@ -295,7 +280,7 @@ export function BudgetDialog({ cap, onSave, onExport, onClose }) {
   return (
     <Dialog title="Budget & CSV" onClose={onClose}>
       <form className="expense-form" onSubmit={submit}>
-        <label>Monthly cap (USD)<input name="cap" inputMode="decimal" maxLength={10} required defaultValue={(cap / 100).toFixed(2)} /></label>
+        <label>Monthly cap (₹)<input name="cap" inputMode="decimal" maxLength={10} required defaultValue={(cap / 100).toFixed(2)} /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button className="secondary-button" type="button" onClick={onExport}><Download size={16} aria-hidden="true" /> Export CSV</button>

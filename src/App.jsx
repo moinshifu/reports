@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
+import { CircleCheck } from 'lucide-react'
 import { AddButton, AppHeader, DateStepper } from './components/AppShell.jsx'
 import { BudgetDialog, ExpenseDetail, QuickAddExpense } from './components/ExpenseDialog.jsx'
 import { DailyLedger, HomeOverview, PeriodLedger, SummaryCard } from './components/ExpenseViews.jsx'
-import { budgetKey, dateKey, expensesCsv, inPeriod, loadExpenses, loadMonthlyCap, stepDate, storageKey } from './ledger.js'
+import { budgetKey, dateKey, expensesCsv, formatMoney, inPeriod, loadExpenses, loadMonthlyCap, stepDate, storageKey } from './ledger.js'
 
 const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
 
@@ -35,11 +36,12 @@ export default function App() {
 
   useEffect(() => {
     if (!notice) return
-    const timeout = window.setTimeout(() => setNotice(null), 2800)
+    const timeout = window.setTimeout(() => setNotice(null), 5000)
     return () => window.clearTimeout(timeout)
   }, [notice])
 
   function navigate(nextView, nextDate = date) {
+    setNotice(null)
     setView(nextView)
     setDate(nextDate)
     window.scrollTo(0, 0)
@@ -48,11 +50,13 @@ export default function App() {
   function openAdd() {
     const prefixLength = { Daily: 10, Monthly: 7, Yearly: 4 }[view]
     const currentPeriod = view === 'Home' || date.slice(0, prefixLength) === today.slice(0, prefixLength)
+    setNotice(null)
     setDialog({ mode: 'add', date: currentPeriod ? today : date })
     window.scrollTo(0, 0)
   }
 
   function openDetails(expense) {
+    setNotice(null)
     setDetail(expense)
     window.scrollTo(0, 0)
   }
@@ -66,22 +70,32 @@ export default function App() {
       const nextExpenses = update(loadExpenses(today))
       localStorage.setItem(storageKey, JSON.stringify(nextExpenses))
       setExpenses(nextExpenses)
-      return true
+      return nextExpenses
     } catch {
-      return false
+      return null
     }
   }
 
   function saveExpense(expense) {
     const editing = Boolean(expense.id)
-    const success = saveChanges((existing) => {
+    const savedExpenses = saveChanges((existing) => {
       if (!editing) return [{ ...expense, id: String(crypto.getRandomValues(new BigUint64Array(1))[0]) }, ...existing]
       if (!existing.some((item) => item.id === expense.id)) throw new Error('Expense was removed')
       return existing.map((item) => item.id === expense.id ? expense : item)
     })
-    if (!success) return false
-    if (view !== 'Home') setDate(expense.date)
-    if (editing) setDetail(expense)
+    if (!savedExpenses) {
+      setNotice(null)
+      return false
+    }
+    const record = editing ? expense : savedExpenses[0]
+    if (editing) setDetail(null)
+    else closeDialog()
+    navigate('Daily', record.date)
+    setNotice({
+      message: editing ? 'Expense updated' : 'Expense recorded',
+      description: formatMoney(record.amount) + ' · ' + record.category,
+      expenseId: record.id,
+    })
     return true
   }
 
@@ -115,39 +129,52 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  if (detail) {
-    return <ExpenseDetail expense={detail} onBack={() => setDetail(null)} onSave={saveExpense} onDelete={deleteExpense} />
-  }
-
-  if (dialog?.mode === 'add') {
-    return <QuickAddExpense date={dialog.date} today={today} onClose={closeDialog} onSave={saveExpense}
-      onViewLog={(recordedDate) => { closeDialog(); navigate('Daily', recordedDate) }} />
+  function renderPage() {
+    if (detail) {
+      return <ExpenseDetail expense={detail} onBack={() => setDetail(null)} onSave={saveExpense} onDelete={deleteExpense} />
+    }
+    if (dialog?.mode === 'add') {
+      return <QuickAddExpense date={dialog.date} today={today} onClose={closeDialog} onSave={saveExpense} />
+    }
+    return (
+      <div className="app-shell">
+        <AppHeader view={view} onNavigate={navigate} onAdd={openAdd} />
+        <main>
+          {view === 'Home' ? (
+            <HomeOverview today={today} expenses={expenses} cap={cap} onNavigate={navigate} onSelect={openDetails}
+              onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })} />
+          ) : (
+            <>
+              <DateStepper view={view} date={date} today={today}
+                onStep={(offset) => setDate(stepDate(date, view, offset))} onCurrent={() => setDate(dateKey())} />
+              <SummaryCard title={view + ' total'} expenses={visible} unit={units[view]} />
+              {view === 'Daily' ? (
+                <DailyLedger expenses={visible} onSelect={openDetails} onAdd={openAdd} onMonth={() => navigate('Monthly')}
+                  highlightedId={notice?.expenseId} />
+              ) : (
+                <PeriodLedger view={view} expenses={visible} onSelect={openDetails} onNavigate={navigate} onAdd={openAdd} />
+              )}
+            </>
+          )}
+        </main>
+        <AddButton onClick={openAdd} />
+        {dialog?.mode === 'budget' && <BudgetDialog cap={cap} onClose={closeDialog} onSave={saveCap} onExport={exportExpenses} />}
+      </div>
+    )
   }
 
   return (
-    <div className="app-shell">
-      <AppHeader view={view} onNavigate={navigate} onAdd={openAdd} />
-      <main>
-        {view === 'Home' ? (
-          <HomeOverview today={today} expenses={expenses} cap={cap} onNavigate={navigate} onSelect={openDetails}
-            onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })} />
-        ) : (
-          <>
-            <DateStepper view={view} date={date} today={today} onStep={(offset) => setDate(stepDate(date, view, offset))} />
-            <SummaryCard title={view + ' total'} expenses={visible} unit={units[view]} />
-            {view === 'Daily' ? (
-              <DailyLedger expenses={visible} onSelect={openDetails} onAdd={openAdd} onMonth={() => navigate('Monthly')} />
-            ) : (
-              <PeriodLedger view={view} expenses={visible} onSelect={openDetails} onNavigate={navigate} onAdd={openAdd} />
-            )}
-          </>
-        )}
-      </main>
-      <AddButton onClick={openAdd} />
+    <>
+      {renderPage()}
       <div className="status-region" role="status">
-        {notice && <span className="toast">{notice.message}</span>}
+        {notice && <div className={notice.description ? 'toast toast-expense' : 'toast'}>
+          <CircleCheck size={21} aria-hidden="true" />
+          <div>
+            <strong>{notice.message}</strong>
+            {notice.description && <p>{notice.description}</p>}
+          </div>
+        </div>}
       </div>
-      {dialog?.mode === 'budget' && <BudgetDialog cap={cap} onClose={closeDialog} onSave={saveCap} onExport={exportExpenses} />}
-    </div>
+    </>
   )
 }

@@ -1,8 +1,13 @@
 export const categories = {
+  'Petrol/CNG': '#b45309',
+  Grocery: '#15803d',
+  Electricity: '#a16207',
+  'School/Tuition Fee': '#7e22ce',
+  Family: '#be185d',
   Supplies: '#1d4ed8',
-  Tools: '#547cf2',
-  Meals: '#ea580c',
-  Shipping: '#747686',
+  Tools: '#475569',
+  Meals: '#c2410c',
+  Shipping: '#0369a1',
   Utilities: '#0f766e',
   Travel: '#7c3aed',
   Other: '#9a3412',
@@ -12,7 +17,7 @@ export const methods = ['Studio Card', 'Petty Cash', 'Bank', 'Other']
 export const storageKey = 'tallyledger.expenses.v1'
 export const budgetKey = 'tallyledger.monthly-cap'
 
-const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const dayFormat = new Intl.DateTimeFormat('en-US', {
   weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
 })
@@ -21,7 +26,7 @@ const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'num
 
 const pad = (value) => String(value).padStart(2, '0')
 const parseDate = (value) => new Date(value + 'T12:00:00')
-export const formatMoney = (cents) => currency.format(cents / 100)
+export const formatMoney = (paise) => currency.format(paise / 100)
 export const formatDay = (date) => dayFormat.format(parseDate(date))
 export const formatShortDay = (date) => shortDayFormat.format(parseDate(date))
 export const formatMonth = (date) => monthFormat.format(parseDate(date))
@@ -53,7 +58,7 @@ export function expensesCsv(expenses) {
   const rows = expenses.map(({ date, time, merchant, category, method, amount, note }) =>
     [date, time, merchant, category, method, (amount / 100).toFixed(2), note].map(cell).join(','),
   )
-  return ['Date,Time,Merchant,Category,Payment method,Amount (USD),Note', ...rows].join('\r\n')
+  return ['Date,Time,Merchant,Category,Payment method,Amount (INR),Note', ...rows].join('\r\n')
 }
 
 export function dateKey(date = new Date()) {
