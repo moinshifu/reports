@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import {
-  ArrowLeft, Banknote, Building2, CalendarClock, ChevronRight, CreditCard, Landmark, Pencil, Plus, Settings, Trash2, UserRound,
+  ArrowLeft, Banknote, Building2, CalendarClock, ChevronRight, CloudUpload, CreditCard, Landmark,
+  Pencil, Plus, ShieldCheck, SlidersHorizontal, Trash2,
 } from 'lucide-react'
-import { dateKey, formatMoney, formatShortDay, parseAmount } from '../ledger.js'
+import { dateKey, formatMoney, formatShortDay, homeSectionLabels, parseAmount } from '../ledger.js'
 import BackupSettings from './BackupSettings.jsx'
+import SecuritySettings from './SecuritySettings.jsx'
 
 const modules = {
   emis: { title: 'EMIs', singular: 'EMI', hint: 'Installments due', amount: 'Installment amount', Icon: CalendarClock, color: '#7e22ce', due: true },
@@ -11,12 +13,17 @@ const modules = {
   accounts: { title: 'Accounts', singular: 'account', hint: 'Account balances', amount: 'Balance', Icon: Building2, color: '#0f766e' },
   cash: { title: 'Cash balances', singular: 'cash balance', hint: 'Cash on hand', amount: 'Balance', Icon: Banknote, color: '#15803d' },
   cards: { title: 'Credit cards', singular: 'card payment', hint: 'Upcoming card payments', amount: 'Amount due', Icon: CreditCard, color: '#be185d', due: true },
-  profile: { title: 'Profile', hint: 'Your name and email', Icon: UserRound, color: '#1d4ed8' },
-  settings: { title: 'Settings', hint: 'PIN lock and backups', Icon: Settings, color: '#475569' },
 }
 
+const settingsPages = {
+  backup: { title: 'Backup & restore', hint: 'Local files and Google Drive', Icon: CloudUpload },
+  security: { title: 'Security', hint: 'Recovery PIN, device unlock, and lock', Icon: ShieldCheck },
+  'home-display': { title: 'Home display', hint: 'Choose which sections appear on Home', Icon: SlidersHorizontal },
+}
+const pageTitles = { profile: 'My Profile', settings: 'Settings' }
+
 export function isWorkspacePage(view) {
-  return Object.hasOwn(modules, view)
+  return Object.hasOwn(modules, view) || Object.hasOwn(pageTitles, view) || Object.hasOwn(settingsPages, view)
 }
 
 export function WorkspaceLinks({ data, onNavigate }) {
@@ -24,7 +31,7 @@ export function WorkspaceLinks({ data, onNavigate }) {
     <section className="ledger-section" aria-labelledby="workspace-modules">
       <div className="section-heading"><h2 id="workspace-modules">Manage finances</h2></div>
       <div className="workspace-grid">
-        {Object.entries(modules).map(([kind, { title, hint, Icon, color, due }]) => {
+        {Object.entries(modules).filter(([kind]) => data.homeSections?.[kind] !== false).map(([kind, { title, hint, Icon, color, due }]) => {
           const next = due && data.finance[kind].filter(({ paid }) => !paid).map(({ dueDate }) => dueDate).sort()[0]
           return (
             <a className="workspace-link card" key={kind} href={'#' + kind} onClick={(event) => {
@@ -40,6 +47,39 @@ export function WorkspaceLinks({ data, onNavigate }) {
         })}
       </div>
     </section>
+  )
+}
+
+function HomeDisplay({ sections, onCommit }) {
+  const [pending, setPending] = useState(null)
+  const [feedback, setFeedback] = useState(null)
+
+  async function toggle(key, checked) {
+    if (pending) return
+    setPending({ key, checked })
+    setFeedback(null)
+    const saved = await onCommit((data) => ({
+      ...data, homeSections: { ...data.homeSections, [key]: checked },
+    }))
+    setPending(null)
+    setFeedback(saved
+      ? { message: homeSectionLabels[key] + (checked ? ' shown on Home.' : ' hidden from Home.') }
+      : { error: true, message: 'The display preference could not be saved.' })
+  }
+
+  return (
+    <fieldset className="card display-settings">
+      <legend>Show on Home</legend>
+      {Object.entries(homeSectionLabels).map(([key, label]) => (
+        <label className="display-switch" key={key}>
+          <span>{label}</span>
+          <input type="checkbox" role="switch" aria-disabled={pending ? true : undefined}
+            checked={pending?.key === key ? pending.checked : sections?.[key] !== false}
+            onChange={(event) => toggle(key, event.target.checked)} />
+        </label>
+      ))}
+      <p className={feedback?.error ? 'form-error' : 'workspace-success'} role="status">{feedback?.message}</p>
+    </fieldset>
   )
 }
 
@@ -188,17 +228,36 @@ function FinanceList({ config, kind, entries, onCommit }) {
   )
 }
 
-export function WorkspacePage({ view, data, onCommit, onHome, onLock, getBackup }) {
+export function WorkspacePage({ view, data, onCommit, onNavigate, onLock, getBackup, passkey, onPasskeyChange, onPinChange }) {
   const config = modules[view]
+  const back = Object.hasOwn(settingsPages, view) ? 'settings' : 'Home'
   return (
-    <div className="app-shell detail-shell">
+    <div className="app-shell detail-shell workspace-shell">
       <header className="detail-header">
-        <button className="icon-button" type="button" aria-label="Back to home" onClick={onHome}><ArrowLeft size={20} aria-hidden="true" /></button>
-        <div><h1>{config.title}</h1></div>
+        <button className="icon-button" type="button" aria-label={back === 'settings' ? 'Back to settings' : 'Back to home'}
+          onClick={() => onNavigate(back)}><ArrowLeft size={20} aria-hidden="true" /></button>
+        <div><h1>{config?.title ?? settingsPages[view]?.title ?? pageTitles[view]}</h1></div>
       </header>
       <main className="detail-main workspace-main">
         {view === 'settings' ? (
-          <BackupSettings getBackup={getBackup} onRestore={(backup) => onCommit(() => backup)} onLock={onLock} />
+          Object.entries(settingsPages).map(([page, { title, hint, Icon }]) => (
+            <a className="workspace-link card settings-link" key={page} href={'#' + page} onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              onNavigate(page)
+            }}>
+              <span className="category-icon"><Icon size={18} aria-hidden="true" /></span>
+              <span><strong>{title}</strong><span>{hint}</span></span>
+              <ChevronRight size={15} aria-hidden="true" />
+            </a>
+          ))
+        ) : view === 'backup' ? (
+          <BackupSettings getBackup={getBackup} onRestore={(backup) => onCommit(() => backup)} />
+        ) : view === 'security' ? (
+          <SecuritySettings getBackup={getBackup} passkey={passkey} onPasskeyChange={onPasskeyChange}
+            onPinChange={onPinChange} onLock={onLock} />
+        ) : view === 'home-display' ? (
+          <HomeDisplay sections={data.homeSections} onCommit={onCommit} />
         ) : view === 'profile' ? (
           <Profile profile={data.profile} onCommit={onCommit} />
         ) : (

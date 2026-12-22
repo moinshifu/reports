@@ -16,6 +16,13 @@ export const categories = {
 export const methods = ['Studio Card', 'Petty Cash', 'Bank', 'Other']
 export const storageKey = 'tallyledger.expenses.v1'
 export const budgetKey = 'tallyledger.monthly-cap'
+export const homeSectionLabels = {
+  emis: 'EMIs',
+  loans: 'Loans',
+  accounts: 'Accounts',
+  cards: 'Credit cards',
+  snapshots: 'Period Snapshots',
+}
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const dayFormat = new Intl.DateTimeFormat('en-US', {

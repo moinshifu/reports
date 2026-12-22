@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck } from 'lucide-react'
-import { AddButton, AppHeader, DateStepper } from './components/AppShell.jsx'
+import { AddButton, AppHeader, BottomNav, DateStepper } from './components/AppShell.jsx'
 import { BudgetDialog, ExpenseDetail, QuickAddExpense } from './components/ExpenseDialog.jsx'
 import { DailyLedger, HomeOverview, PeriodLedger, SummaryCard } from './components/ExpenseViews.jsx'
 import PinGate from './components/PinGate.jsx'
 import { isWorkspacePage, WorkspaceLinks, WorkspacePage } from './components/Workspace.jsx'
+import { downloadFile } from './download.js'
 import { dateKey, expensesCsv, formatMoney, inPeriod, stepDate } from './ledger.js'
-import { createVault, initialData, openVault, removeLegacyData, seal, vaultKey, writeVault } from './vault.js'
+import { openDeviceKey, passkeyStorageKey, readPasskey } from './passkeys.js'
+import {
+  createVault, initialData, openVault, openVaultWithKey, removeLegacyData, rotateVaultPin, seal, vaultKey, writeVault,
+} from './vault.js'
 
 const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
 
@@ -18,6 +22,7 @@ function currentView() {
 export default function App() {
   const [session, setSession] = useState(null)
   const activeSession = useRef(null)
+  const [passkey, setPasskey] = useState(readPasskey)
   const [configured, setConfigured] = useState(() => {
     try { return localStorage.getItem(vaultKey) !== null } catch { return false }
   })
@@ -29,6 +34,7 @@ export default function App() {
 
   useEffect(() => {
     function sync(event) {
+      if (event.key === passkeyStorageKey || event.key === vaultKey || event.key === null) setPasskey(readPasskey())
       if (event.key !== vaultKey && event.key !== null) return
       const raw = localStorage.getItem(vaultKey)
       setConfigured(raw !== null)
@@ -51,6 +57,37 @@ export default function App() {
     publish(next)
   }
 
+  async function unlockWithPasskey() {
+    const record = readPasskey()
+    if (!record) throw new Error('Device unlock is not set up. Enter your recovery PIN.')
+    const key = await openDeviceKey(record)
+    const raw = localStorage.getItem(vaultKey)
+    if (!raw) throw new Error('This browser no longer has a ledger to unlock.')
+    const next = await openVaultWithKey(key, raw)
+    if (localStorage.getItem(vaultKey) !== raw || readPasskey()?.wrapped !== record.wrapped) {
+      throw new Error('The ledger changed. Try unlocking again.')
+    }
+    publish(next)
+  }
+
+  function changePasskey(record) {
+    const current = activeSession.current
+    if (!current || localStorage.getItem(vaultKey) !== current.raw || (record && record.salt !== current.salt)) {
+      throw new Error('The ledger changed or was locked. Unlock it and try again.')
+    }
+    if (record) localStorage.setItem(passkeyStorageKey, JSON.stringify(record))
+    else localStorage.removeItem(passkeyStorageKey)
+    setPasskey(record)
+  }
+
+  async function changePin(currentPin, newPin) {
+    const current = activeSession.current
+    if (!current) throw new Error('Unlock the ledger before changing your PIN.')
+    const next = await rotateVaultPin(current.raw, currentPin, newPin, () => activeSession.current === current)
+    if (activeSession.current === current) publish(next)
+    setPasskey(readPasskey())
+  }
+
   async function commit(update) {
     const current = activeSession.current
     if (!current) return null
@@ -65,12 +102,13 @@ export default function App() {
     }
   }
 
-  if (!session) return <PinGate key={String(configured)} configured={configured} onUnlock={unlock} />
+  if (!session) return <PinGate key={String(configured)} configured={configured} onUnlock={unlock}
+    onDeviceUnlock={passkey && window.PublicKeyCredential ? unlockWithPasskey : undefined} />
   return <Ledger data={session.data} onCommit={commit} onLock={() => publish(null)}
-    getBackup={() => activeSession.current.raw} />
+    passkey={passkey} onPasskeyChange={changePasskey} onPinChange={changePin} getBackup={() => activeSession.current.raw} />
 }
 
-function Ledger({ data, onCommit, onLock, getBackup }) {
+function Ledger({ data, onCommit, onLock, getBackup, passkey, onPasskeyChange, onPinChange }) {
   const today = dateKey()
   const [date, setDate] = useState(today)
   const [view, setView] = useState(currentView)
@@ -79,6 +117,7 @@ function Ledger({ data, onCommit, onLock, getBackup }) {
   const [notice, setNotice] = useState(null)
   const { expenses, cap } = data
   const visible = units[view] ? inPeriod(expenses, date, view) : []
+  const showBottomNav = !detail && dialog?.mode !== 'add'
 
   useEffect(() => {
     function followLocation() {
@@ -169,14 +208,7 @@ function Ledger({ data, onCommit, onLock, getBackup }) {
   }
 
   function exportExpenses() {
-    const url = URL.createObjectURL(new Blob([expensesCsv(expenses)], { type: 'text/csv;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'tallyledger-expenses-' + today + '.csv'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadFile(expensesCsv(expenses), 'tallyledger-expenses-' + today + '.csv', 'text/csv;charset=utf-8')
   }
 
   function renderPage() {
@@ -187,16 +219,16 @@ function Ledger({ data, onCommit, onLock, getBackup }) {
       return <QuickAddExpense date={dialog.date} today={today} onClose={closeDialog} onSave={saveExpense} />
     }
     if (isWorkspacePage(view)) {
-      return <WorkspacePage key={view} view={view} data={data} onCommit={onCommit} onHome={() => navigate('Home')}
-        onLock={onLock} getBackup={getBackup} />
+      return <WorkspacePage key={view} view={view} data={data} onCommit={onCommit} onNavigate={navigate}
+        onLock={onLock} getBackup={getBackup} passkey={passkey} onPasskeyChange={onPasskeyChange} onPinChange={onPinChange} />
     }
     return (
-      <div className="app-shell">
+      <div className="app-shell ledger-shell">
         <AppHeader view={view} onNavigate={navigate} onAdd={openAdd} onLock={onLock} profileName={data.profile.name} />
         <main>
           {view === 'Home' ? (
             <HomeOverview today={today} expenses={expenses} cap={cap} onNavigate={navigate} onSelect={openDetails}
-              onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })}
+              onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })} showSnapshots={data.homeSections?.snapshots !== false}
               workspace={<WorkspaceLinks data={data} onNavigate={navigate} />} />
           ) : (
             <>
@@ -221,7 +253,8 @@ function Ledger({ data, onCommit, onLock, getBackup }) {
   return (
     <>
       {renderPage()}
-      <div className="status-region" role="status">
+      {showBottomNav && <BottomNav view={view} onNavigate={navigate} />}
+      <div className={'status-region' + (showBottomNav ? ' status-above-navigation' : '')} role="status">
         {notice && <div className={notice.description ? 'toast toast-expense' : 'toast'}>
           <CircleCheck size={21} aria-hidden="true" />
           <div>

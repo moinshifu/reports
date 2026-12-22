@@ -1,4 +1,4 @@
-import { budgetKey, dateKey, loadExpenses, loadMonthlyCap, storageKey } from './ledger.js'
+import { budgetKey, dateKey, homeSectionLabels, loadExpenses, loadMonthlyCap, storageKey } from './ledger.js'
 
 export const vaultKey = 'tallyledger.vault.v1'
 export const pinPattern = '[0-9]{8,12}'
@@ -7,8 +7,8 @@ export const financeKinds = ['emis', 'loans', 'accounts', 'cash', 'cards']
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const bytes = (size) => crypto.getRandomValues(new Uint8Array(size))
-const hex = (input) => Array.from(input, (byte) => byte.toString(16).padStart(2, '0')).join('')
-const fromHex = (value) => Uint8Array.from(value.match(/../g), (pair) => Number.parseInt(pair, 16))
+export const hex = (input) => Array.from(input, (byte) => byte.toString(16).padStart(2, '0')).join('')
+export const fromHex = (value) => Uint8Array.from(value.match(/../g), (pair) => Number.parseInt(pair, 16))
 
 function toBase64(input) {
   let binary = ''
@@ -18,12 +18,12 @@ function toBase64(input) {
   return btoa(binary)
 }
 
-async function deriveKey(pin, salt) {
+async function deriveKey(pin, salt, extractable = false) {
   if (!new RegExp('^' + pinPattern + '$').test(pin)) throw new Error('Enter an 8 to 12 digit PIN.')
   const material = await crypto.subtle.importKey('raw', encoder.encode(pin), 'PBKDF2', false, ['deriveKey'])
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', salt: fromHex(salt), iterations: 600000, hash: 'SHA-256' },
-    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+    material, { name: 'AES-GCM', length: 256 }, extractable, ['encrypt', 'decrypt'],
   )
 }
 
@@ -56,9 +56,13 @@ function validEntries(list, validate) {
 }
 
 function validateData(data) {
-  const { cap, profile, expenses, finance } = data ?? {}
+  const { cap, profile, expenses, finance, homeSections } = data ?? {}
   return Number.isSafeInteger(cap) && cap > 0 &&
     typeof profile?.name === 'string' && typeof profile.email === 'string' &&
+    (homeSections === undefined || (
+      homeSections !== null && typeof homeSections === 'object' && !Array.isArray(homeSections) &&
+      Object.entries(homeSections).every(([key, value]) => Object.hasOwn(homeSectionLabels, key) && typeof value === 'boolean')
+    )) &&
     validEntries(expenses, (entry) => entry.amount >= 0 && validDate(entry.date) &&
       ['merchant', 'category', 'method', 'note', 'time'].every((field) => typeof entry[field] === 'string')) &&
     financeKinds.every((kind) => validEntries(finance?.[kind], (item) =>
@@ -82,19 +86,46 @@ export async function createVault(pin, data) {
   return { key, salt, raw, data }
 }
 
-export async function openVault(pin, raw) {
-  const { version, salt, iv, ciphertext } = JSON.parse(raw)
+function readVault(raw) {
+  const { version, salt, iv, ciphertext } = JSON.parse(raw) ?? {}
   if (version !== 1 || typeof salt !== 'string' || !/^[\da-f]{32}$/.test(salt) ||
       typeof iv !== 'string' || !/^[\da-f]{24}$/.test(iv) || typeof ciphertext !== 'string') {
     throw new Error('This backup or ledger format is unsupported.')
   }
-  const key = await deriveKey(pin, salt)
+  return { salt, iv, ciphertext }
+}
+
+async function decryptVault(key, raw, { salt, iv, ciphertext }) {
   const plaintext = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: fromHex(iv) }, key, Uint8Array.from(atob(ciphertext), (char) => char.charCodeAt(0)),
   )
   const data = JSON.parse(decoder.decode(plaintext))
   if (!validateData(data)) throw new Error('The ledger data could not be read.')
   return { key, salt, raw, data }
+}
+
+export async function openVault(pin, raw) {
+  const packet = readVault(raw)
+  return decryptVault(await deriveKey(pin, packet.salt), raw, packet)
+}
+
+export function openVaultWithKey(key, raw) {
+  return decryptVault(key, raw, readVault(raw))
+}
+
+export async function rotateVaultPin(raw, currentPin, newPin, canWrite) {
+  if (currentPin === newPin) throw new Error('Choose a different recovery PIN.')
+  const { data } = await openVault(currentPin, raw)
+  const next = await createVault(newPin, data)
+  await writeVault(next.raw, raw, canWrite)
+  return next
+}
+
+export async function preparePasskeyKey(pin, raw) {
+  const packet = readVault(raw)
+  const key = await deriveKey(pin, packet.salt, true)
+  await decryptVault(key, raw, packet)
+  return { key, salt: packet.salt }
 }
 
 export async function writeVault(raw, expected, canWrite = () => true) {

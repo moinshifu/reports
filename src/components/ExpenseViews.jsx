@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
-  CalendarDays, CalendarRange, ChartNoAxesColumn, ChevronRight, CirclePlus, Coffee, Download,
+  CalendarDays, CalendarRange, ChartNoAxesColumn, ChevronRight, Coffee,
   Fuel, GraduationCap, House, Package, Plane, Plug, Receipt, ShoppingBasket, SlidersHorizontal,
   Truck, Wrench, Zap,
 } from 'lucide-react'
@@ -141,7 +141,7 @@ export function PeriodLedger({ view, expenses, onSelect, onNavigate, onAdd }) {
   )
 }
 
-export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd, onBudget, workspace }) {
+export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd, onBudget, workspace, showSnapshots }) {
   const daily = inPeriod(expenses, today, 'Daily')
   const monthly = summarize(inPeriod(expenses, today, 'Monthly')).total
   const yearly = summarize(inPeriod(expenses, today, 'Yearly')).total
@@ -178,7 +178,7 @@ export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd
           </div>
         </div>
       </section>
-      <section className="ledger-section" aria-labelledby="period-snapshots">
+      {showSnapshots && <section className="ledger-section" aria-labelledby="period-snapshots">
         <div className="section-heading"><h2 id="period-snapshots">Period Snapshots</h2></div>
         <div className="overview-grid">
           {snapshots.map(({ period, total, caption, Icon }) => (
@@ -189,18 +189,7 @@ export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd
             </button>
           ))}
         </div>
-      </section>
-      <section className="overview-actions" aria-label="Quick actions">
-        {[
-          { title: 'Quick Add', caption: 'Log new item', Icon: CirclePlus, action: onAdd },
-          { title: 'Budget & CSV', caption: 'Caps & export', Icon: Download, action: onBudget },
-        ].map(({ title, caption, Icon, action }) => (
-          <button className="overview-action card" type="button" key={title} onClick={action}>
-            <span className="category-icon"><Icon size={18} aria-hidden="true" /></span>
-            <span><strong>{title}</strong><span className="expense-meta">{caption}</span></span>
-          </button>
-        ))}
-      </section>
+      </section>}
       {workspace}
       <section className="ledger-section" aria-labelledby="todays-entries">
         <div className="section-heading">

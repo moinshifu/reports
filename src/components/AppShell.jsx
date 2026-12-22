@@ -1,4 +1,4 @@
-import { CalendarCheck, ChevronLeft, ChevronRight, LockKeyhole, Plus, Wallet } from 'lucide-react'
+import { CalendarCheck, ChevronLeft, ChevronRight, House, LockKeyhole, Plus, Settings, UserRound, Wallet } from 'lucide-react'
 import { dayCaption, formatDay, formatMonth } from '../ledger.js'
 
 const periods = ['Home', 'Daily', 'Monthly', 'Yearly']
@@ -34,6 +34,33 @@ export function AppHeader({ view, onNavigate, onAdd, onLock, profileName }) {
         ))}
       </nav>
     </>
+  )
+}
+
+export function BottomNav({ view, onNavigate }) {
+  const active = view === 'profile' ? 'profile'
+    : ['settings', 'backup', 'security', 'home-display'].includes(view) ? 'settings' : 'Home'
+  const links = [
+    { page: 'Home', title: 'Home', Icon: House },
+    { page: 'profile', title: 'My Profile', Icon: UserRound },
+    { page: 'settings', title: 'Settings', Icon: Settings },
+  ]
+
+  return (
+    <nav className="bottom-nav" aria-label="Main navigation">
+      {links.map(({ page, title, Icon }) => (
+        <a key={page} href={page === 'Home' ? '#home' : '#' + page}
+          aria-current={page === active ? (page === view ? 'page' : 'location') : undefined}
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            onNavigate(page)
+          }}>
+          <span><Icon size={20} aria-hidden="true" /></span>
+          {title}
+        </a>
+      ))}
+    </nav>
   )
 }
 
