@@ -1,11 +1,11 @@
-import { CalendarCheck, ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react'
+import { CalendarCheck, ChevronLeft, ChevronRight, LockKeyhole, Plus, Wallet } from 'lucide-react'
 import { dayCaption, formatDay, formatMonth } from '../ledger.js'
 
 const periods = ['Home', 'Daily', 'Monthly', 'Yearly']
 const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
 const currentLabels = { Daily: 'Today', Monthly: 'This month', Yearly: 'This year' }
 
-export function AppHeader({ view, onNavigate, onAdd }) {
+export function AppHeader({ view, onNavigate, onAdd, onLock, profileName }) {
   return (
     <>
       <header className="app-header">
@@ -13,12 +13,17 @@ export function AppHeader({ view, onNavigate, onAdd }) {
           <span className="brand-icon"><Wallet size={18} aria-hidden="true" /></span>
           <div>
             <div className="brand-name">TallyLedger</div>
-            <div className="brand-workspace">Northwood Studio</div>
+            <div className="brand-workspace">{profileName || 'Northwood Studio'}</div>
           </div>
         </div>
-        <button className="icon-button quick-add" type="button" aria-label="Quick add expense" onClick={onAdd}>
-          <Plus size={21} aria-hidden="true" />
-        </button>
+        <div className="header-actions">
+          <button className="icon-button" type="button" aria-label="Lock ledger" onClick={onLock}>
+            <LockKeyhole size={18} aria-hidden="true" />
+          </button>
+          <button className="icon-button quick-add" type="button" aria-label="Quick add expense" onClick={onAdd}>
+            <Plus size={21} aria-hidden="true" />
+          </button>
+        </div>
       </header>
       <nav className="period-nav" aria-label="Expense views">
         {periods.map((period) => (

@@ -23,7 +23,7 @@ function ChoiceGroup({ name, label, options, selected, segmented, icons }) {
   )
 }
 
-function DescriptionField() {
+function DescriptionField({ defaultValue, required = false }) {
   const input = useRef(null)
   const session = useRef(null)
   const [listening, setListening] = useState(false)
@@ -75,7 +75,8 @@ function DescriptionField() {
         {SpeechRecognition && <span role="status">{feedback || (listening ? 'Listening…' : 'Tap mic to speak')}</span>}
       </div>
       <div className={'description-input' + (SpeechRecognition ? ' with-mic' : '')}>
-        <input id="expense-description" ref={input} name="merchant" maxLength={100} placeholder="e.g. Packaging boxes or client lunch" />
+        <input id="expense-description" ref={input} name="merchant" maxLength={100}
+          placeholder="e.g. Packaging boxes or client lunch" defaultValue={defaultValue} required={required} />
         {SpeechRecognition && <button className="icon-button quick-add" type="button" aria-label="Dictate description"
           aria-pressed={listening} title="Use your browser’s speech service" onClick={dictate}><Mic size={18} aria-hidden="true" /></button>}
       </div>
@@ -85,6 +86,7 @@ function DescriptionField() {
 
 function ExpenseForm({ expense, date, today, onSave, onDelete }) {
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [selectedDate, setSelectedDate] = useState(expense?.date ?? date)
   const amountField = useRef(null)
@@ -99,23 +101,35 @@ function ExpenseForm({ expense, date, today, onSave, onDelete }) {
     setError('')
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
+    if (saving) return
     setError('')
     const data = Object.fromEntries(new FormData(event.currentTarget))
     const merchant = data.merchant.trim() || (!expense ? data.category + ' Expense' : '')
     const amount = parseAmount(data.amount)
     if (!merchant || !amount) {
-      setError(expense ? 'Enter a merchant and an amount greater than zero, with up to two decimal places.'
+      setError(expense ? 'Enter a description and an amount greater than zero, with up to two decimal places.'
         : 'Enter an amount greater than zero, with up to two decimal places.')
       return
     }
-    if (!onSave({ ...data, id: expense?.id, merchant, amount, note: data.note.trim() })) {
+    setSaving(true)
+    const success = await onSave({ ...data, id: expense?.id, merchant, amount, note: data.note.trim() })
+    if (!success) {
       setError('The expense could not be saved. Your entry is still here.')
+      setSaving(false)
     }
   }
 
-  const merchantField = <label>Merchant<input name="merchant" placeholder="e.g. Paper & Ink Co." maxLength={100} required defaultValue={expense?.merchant} /></label>
+  async function remove() {
+    if (saving) return
+    setSaving(true)
+    if (!await onDelete(expense.id)) {
+      setError('The expense could not be deleted. Try again.')
+      setSaving(false)
+    }
+  }
+
   const noteField = <label>Note <span className="optional">(optional)</span><textarea name="note" rows={1} maxLength={500}
     placeholder="Add a note" defaultValue={expense?.note} /></label>
   const dateFields = <>
@@ -146,7 +160,7 @@ function ExpenseForm({ expense, date, today, onSave, onDelete }) {
       {expense ? (
         <>
           <div className="form-card card">
-            {merchantField}
+            <DescriptionField defaultValue={expense.merchant} required />
             {noteField}
           </div>
           <div className="form-card card">
@@ -179,26 +193,24 @@ function ExpenseForm({ expense, date, today, onSave, onDelete }) {
       {error && <p className="form-error" role="alert">{error}</p>}
       {expense ? (
         <div className="detail-actions">
-          <button className="primary-button" type="submit">Save changes</button>
+          <button className="primary-button" type="submit" disabled={saving}>Save changes</button>
           {confirmDelete ? (
             <div className="delete-confirmation">
               <p className="delete-prompt">Delete this expense from the ledger?</p>
               <div className="dialog-actions">
-                <button className="secondary-button" type="button" onClick={() => setConfirmDelete(false)}>Keep expense</button>
-                <button className="danger-button" type="button" onClick={() => {
-                  if (!onDelete(expense.id)) setError('The expense could not be deleted. Try again.')
-                }}>Delete expense</button>
+                <button className="secondary-button" type="button" disabled={saving} onClick={() => setConfirmDelete(false)}>Keep expense</button>
+                <button className="danger-button" type="button" disabled={saving} onClick={remove}>Delete expense</button>
               </div>
             </div>
           ) : (
-            <button className="delete-link" type="button" onClick={() => setConfirmDelete(true)}>
+            <button className="delete-link" type="button" disabled={saving} onClick={() => setConfirmDelete(true)}>
               <Trash2 size={17} aria-hidden="true" /> Delete entry
             </button>
           )}
         </div>
       ) : (
         <div className="detail-actions">
-          <button className="primary-button" type="submit">Record expense</button>
+          <button className="primary-button" type="submit" disabled={saving}>Record expense</button>
         </div>
       )}
     </form>
@@ -266,14 +278,20 @@ function Dialog({ title, onClose, children }) {
 
 export function BudgetDialog({ cap, onSave, onExport, onClose }) {
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault()
+    if (saving) return
     const amount = parseAmount(new FormData(event.currentTarget).get('cap'))
     if (!amount) {
       setError('Enter a monthly cap greater than zero, with up to two decimal places.')
-    } else if (!onSave(amount)) {
+      return
+    }
+    setSaving(true)
+    if (!await onSave(amount)) {
       setError('The monthly cap could not be saved. Try again.')
+      setSaving(false)
     }
   }
 
@@ -284,7 +302,7 @@ export function BudgetDialog({ cap, onSave, onExport, onClose }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button className="secondary-button" type="button" onClick={onExport}><Download size={16} aria-hidden="true" /> Export CSV</button>
-          <button className="primary-button" type="submit">Save cap</button>
+          <button className="primary-button" type="submit" disabled={saving}>Save cap</button>
         </div>
       </form>
     </Dialog>

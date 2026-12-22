@@ -141,7 +141,7 @@ export function PeriodLedger({ view, expenses, onSelect, onNavigate, onAdd }) {
   )
 }
 
-export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd, onBudget }) {
+export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd, onBudget, workspace }) {
   const daily = inPeriod(expenses, today, 'Daily')
   const monthly = summarize(inPeriod(expenses, today, 'Monthly')).total
   const yearly = summarize(inPeriod(expenses, today, 'Yearly')).total
@@ -201,6 +201,7 @@ export function HomeOverview({ today, expenses, cap, onNavigate, onSelect, onAdd
           </button>
         ))}
       </section>
+      {workspace}
       <section className="ledger-section" aria-labelledby="todays-entries">
         <div className="section-heading">
           <h2 id="todays-entries">Today's Entries</h2>

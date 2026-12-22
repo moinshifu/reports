@@ -1,37 +1,94 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleCheck } from 'lucide-react'
 import { AddButton, AppHeader, DateStepper } from './components/AppShell.jsx'
 import { BudgetDialog, ExpenseDetail, QuickAddExpense } from './components/ExpenseDialog.jsx'
 import { DailyLedger, HomeOverview, PeriodLedger, SummaryCard } from './components/ExpenseViews.jsx'
-import { budgetKey, dateKey, expensesCsv, formatMoney, inPeriod, loadExpenses, loadMonthlyCap, stepDate, storageKey } from './ledger.js'
+import PinGate from './components/PinGate.jsx'
+import { isWorkspacePage, WorkspaceLinks, WorkspacePage } from './components/Workspace.jsx'
+import { dateKey, expensesCsv, formatMoney, inPeriod, stepDate } from './ledger.js'
+import { createVault, initialData, openVault, removeLegacyData, seal, vaultKey, writeVault } from './vault.js'
 
 const units = { Daily: 'day', Monthly: 'month', Yearly: 'year' }
 
+function currentView() {
+  const hash = window.location.hash.slice(1)
+  return isWorkspacePage(hash) ? hash : 'Home'
+}
+
 export default function App() {
-  const today = dateKey()
-  const [date, setDate] = useState(today)
-  const [view, setView] = useState('Home')
-  const [expenses, setExpenses] = useState(() => loadExpenses(today))
-  const [cap, setCap] = useState(loadMonthlyCap)
-  const [detail, setDetail] = useState(null)
-  const [dialog, setDialog] = useState(null)
-  const [notice, setNotice] = useState(null)
-  const visible = view === 'Home' ? [] : inPeriod(expenses, date, view)
+  const [session, setSession] = useState(null)
+  const activeSession = useRef(null)
+  const [configured, setConfigured] = useState(() => {
+    try { return localStorage.getItem(vaultKey) !== null } catch { return false }
+  })
+
+  function publish(next) {
+    activeSession.current = next
+    setSession(next)
+  }
 
   useEffect(() => {
     function sync(event) {
-      if (event.key === storageKey || event.key === null) setExpenses(loadExpenses(dateKey()))
-      if (event.key === budgetKey || event.key === null) setCap(loadMonthlyCap())
-    }
-    try {
-      if (localStorage.getItem(storageKey) === null) {
-        localStorage.setItem(storageKey, JSON.stringify(loadExpenses(dateKey())))
-      }
-    } catch {
-      // Forms report storage errors when the user tries to change the ledger.
+      if (event.key !== vaultKey && event.key !== null) return
+      const raw = localStorage.getItem(vaultKey)
+      setConfigured(raw !== null)
+      if (activeSession.current && activeSession.current.raw !== raw) publish(null)
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
+  }, [])
+
+  async function unlock(pin) {
+    if (!window.crypto?.subtle) throw new Error('Open TallyLedger over HTTPS or localhost to use PIN protection.')
+    const raw = localStorage.getItem(vaultKey)
+    const next = raw === null ? await createVault(pin, initialData()) : await openVault(pin, raw)
+    if (raw === null) {
+      await writeVault(next.raw, null)
+      setConfigured(true)
+      removeLegacyData()
+    }
+    if (localStorage.getItem(vaultKey) !== next.raw) throw new Error('The ledger changed. Try unlocking again.')
+    publish(next)
+  }
+
+  async function commit(update) {
+    const current = activeSession.current
+    if (!current) return null
+    try {
+      const data = update(current.data)
+      const raw = await seal(data, current.key, current.salt)
+      await writeVault(raw, current.raw, () => activeSession.current === current)
+      if (activeSession.current === current) publish({ ...current, raw, data })
+      return data
+    } catch {
+      return null
+    }
+  }
+
+  if (!session) return <PinGate key={String(configured)} configured={configured} onUnlock={unlock} />
+  return <Ledger data={session.data} onCommit={commit} onLock={() => publish(null)}
+    getBackup={() => activeSession.current.raw} />
+}
+
+function Ledger({ data, onCommit, onLock, getBackup }) {
+  const today = dateKey()
+  const [date, setDate] = useState(today)
+  const [view, setView] = useState(currentView)
+  const [detail, setDetail] = useState(null)
+  const [dialog, setDialog] = useState(null)
+  const [notice, setNotice] = useState(null)
+  const { expenses, cap } = data
+  const visible = units[view] ? inPeriod(expenses, date, view) : []
+
+  useEffect(() => {
+    function followLocation() {
+      setView(currentView())
+      setDialog(null)
+      setDetail(null)
+      setNotice(null)
+    }
+    window.addEventListener('hashchange', followLocation)
+    return () => window.removeEventListener('hashchange', followLocation)
   }, [])
 
   useEffect(() => {
@@ -41,6 +98,10 @@ export default function App() {
   }, [notice])
 
   function navigate(nextView, nextDate = date) {
+    const hash = isWorkspacePage(nextView) ? '#' + nextView : ''
+    if (window.location.hash !== hash) {
+      window.history.pushState(null, '', window.location.pathname + window.location.search + hash)
+    }
     setNotice(null)
     setView(nextView)
     setDate(nextDate)
@@ -65,20 +126,14 @@ export default function App() {
     setDialog(null)
   }
 
-  function saveChanges(update) {
-    try {
-      const nextExpenses = update(loadExpenses(today))
-      localStorage.setItem(storageKey, JSON.stringify(nextExpenses))
-      setExpenses(nextExpenses)
-      return nextExpenses
-    } catch {
-      return null
-    }
+  async function saveChanges(update) {
+    const next = await onCommit((current) => ({ ...current, expenses: update(current.expenses) }))
+    return next?.expenses
   }
 
-  function saveExpense(expense) {
+  async function saveExpense(expense) {
     const editing = Boolean(expense.id)
-    const savedExpenses = saveChanges((existing) => {
+    const savedExpenses = await saveChanges((existing) => {
       if (!editing) return [{ ...expense, id: String(crypto.getRandomValues(new BigUint64Array(1))[0]) }, ...existing]
       if (!existing.some((item) => item.id === expense.id)) throw new Error('Expense was removed')
       return existing.map((item) => item.id === expense.id ? expense : item)
@@ -99,23 +154,18 @@ export default function App() {
     return true
   }
 
-  function deleteExpense(id) {
-    if (!saveChanges((existing) => existing.filter((item) => item.id !== id))) return false
+  async function deleteExpense(id) {
+    if (!await saveChanges((existing) => existing.filter((item) => item.id !== id))) return false
     setDetail(null)
     setNotice({ message: 'Expense deleted' })
     return true
   }
 
-  function saveCap(amount) {
-    try {
-      localStorage.setItem(budgetKey, String(amount))
-      setCap(amount)
-      setNotice({ message: 'Monthly cap saved' })
-      closeDialog()
-      return true
-    } catch {
-      return false
-    }
+  async function saveCap(amount) {
+    if (!await onCommit((current) => ({ ...current, cap: amount }))) return false
+    setNotice({ message: 'Monthly cap saved' })
+    closeDialog()
+    return true
   }
 
   function exportExpenses() {
@@ -136,13 +186,18 @@ export default function App() {
     if (dialog?.mode === 'add') {
       return <QuickAddExpense date={dialog.date} today={today} onClose={closeDialog} onSave={saveExpense} />
     }
+    if (isWorkspacePage(view)) {
+      return <WorkspacePage key={view} view={view} data={data} onCommit={onCommit} onHome={() => navigate('Home')}
+        onLock={onLock} getBackup={getBackup} />
+    }
     return (
       <div className="app-shell">
-        <AppHeader view={view} onNavigate={navigate} onAdd={openAdd} />
+        <AppHeader view={view} onNavigate={navigate} onAdd={openAdd} onLock={onLock} profileName={data.profile.name} />
         <main>
           {view === 'Home' ? (
             <HomeOverview today={today} expenses={expenses} cap={cap} onNavigate={navigate} onSelect={openDetails}
-              onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })} />
+              onAdd={openAdd} onBudget={() => setDialog({ mode: 'budget' })}
+              workspace={<WorkspaceLinks data={data} onNavigate={navigate} />} />
           ) : (
             <>
               <DateStepper view={view} date={date} today={today}
